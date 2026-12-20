@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Dokan - your neighbourhood shop, delivered">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#14382C">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <!-- "default", not "black-translucent": with the translucent style the page starts under the
+       status bar and iOS then reports touches against a viewport that is offset by that height in
+       some states - taps land one row above the finger. With the default style the page begins
+       below the status bar and touch geometry is simple. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Dokan">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Dokan</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- The app's own face, fetched alongside the app code so the first frame has Bengali letters ready. -->
+  <link rel="preload" as="font" type="font/ttf" href="assets/assets/fonts/HindSiliguri-Regular.ttf" crossorigin>
+  <link rel="preload" as="font" type="font/ttf" href="assets/assets/fonts/HindSiliguri-SemiBold.ttf" crossorigin>
+  <link rel="preload" as="font" type="font/ttf" href="assets/assets/fonts/HindSiliguri-Bold.ttf" crossorigin>
+
+  <style>
+    /* The page never scrolls or zooms itself: Flutter scrolls inside it. Without this, iOS Safari
+       (especially as a home-screen app) shifts the whole page when the keyboard opens and taps land
+       a few dozen pixels off until a reload. */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      position: fixed;
+      inset: 0;
+      overscroll-behavior: none;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      background: #F6F7F4;
+    }
+
+    /* While Flutter downloads: the shape of the shop, not a logo. Painted with the app's ground and
+       card colours so the hand-over is a fade, not a flash. */
+    #boot {
+      position: fixed;
+      inset: 0;
+      background: #F6F7F4;
+      transition: opacity 260ms ease;
+      font-family: "Hind Siliguri", "Segoe UI", system-ui, sans-serif;
+      padding-top: env(safe-area-inset-top, 0px);
+      display: flex;
+      flex-direction: column;
+    }
+    #boot .bar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+    #boot .bar .mark { width: 32px; height: 32px; border-radius: 9px; background: #B5E26B; display: grid; place-items: center; }
+    #boot .bar .mark svg { width: 20px; height: 20px; }
+    #boot .bar b { color: #14382C; font-size: 19px; font-weight: 700; }
+    #boot .s { background: #E6EAE6; border-radius: 10px; animation: pulse 1.4s ease-in-out infinite; }
+    #boot .search { margin: 4px 16px 12px; height: 44px; border-radius: 14px; }
+    #boot .chips { display: flex; gap: 8px; padding: 0 16px; overflow: hidden; }
+    #boot .chips .s { height: 34px; border-radius: 17px; flex: none; }
+    #boot .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 12px 16px 24px; flex: 1; overflow: hidden; align-content: start; }
+    #boot .card { background: #fff; border-radius: 16px; padding: 12px; display: grid; grid-template-rows: 1fr auto auto; gap: 8px; aspect-ratio: 0.64; }
+    #boot .card .img { border-radius: 12px; }
+    #boot .card .t { height: 16px; width: 80%; }
+    #boot .card .p { height: 12px; width: 45%; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+  </style>
+</head>
+<body>
+  <div id="boot" aria-hidden="true">
+    <div class="bar">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#14382C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6"/>
+        </svg>
+      </div>
+      <b>Dokan</b>
+    </div>
+    <div class="s search"></div>
+    <div class="chips"><div class="s" style="width:72px"></div><div class="s" style="width:96px"></div><div class="s" style="width:80px"></div><div class="s" style="width:110px"></div><div class="s" style="width:84px"></div></div>
+    <div class="grid">
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+      <div class="card"><div class="s img"></div><div class="s t"></div><div class="s p"></div></div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var boot = document.getElementById('boot');
+      if (!boot) return;
+      boot.style.opacity = '0';
+      setTimeout(function () { boot.remove(); }, 280);
+    });
+
+    // iOS: the page must never sit scrolled or shifted, or touches stop matching what is drawn.
+    // Reset after the keyboard, after any visual-viewport move, after rotation, and after every
+    // touch ends (rubber-banding can leave the page a few pixels off).
+    (function () {
+      function settle() {
+        if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      }
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', settle);
+        window.visualViewport.addEventListener('scroll', settle);
+      }
+      document.addEventListener('focusout', function () { setTimeout(settle, 50); });
+      document.addEventListener('touchend', function () { setTimeout(settle, 0); }, { passive: true });
+      window.addEventListener('orientationchange', function () { setTimeout(settle, 300); });
+
+      // Diagnostic: open the site with ?tapdebug and every touch leaves a red dot where the browser
+      // registered it, so a screenshot shows whether the drawing or the touch is the one that is off.
+      if (location.search.indexOf('tapdebug') >= 0) {
+        document.addEventListener('pointerdown', function (e) {
+          var dot = document.createElement('div');
+          dot.style.cssText = 'position:fixed;z-index:99999;width:14px;height:14px;border-radius:7px;background:#e11;pointer-events:none;left:' + (e.clientX - 7) + 'px;top:' + (e.clientY - 7) + 'px;';
+          document.body.appendChild(dot);
+          setTimeout(function () { dot.remove(); }, 4000);
+        }, true);
+        var info = document.createElement('div');
+        info.style.cssText = 'position:fixed;z-index:99999;left:4px;top:4px;font:11px monospace;background:#fff;color:#000;padding:2px 4px;pointer-events:none;';
+        document.body.appendChild(info);
+        setInterval(function () {
+          var v = window.visualViewport;
+          info.textContent = 'inner ' + window.innerWidth + 'x' + window.innerHeight + ' vv ' + (v ? Math.round(v.width) + 'x' + Math.round(v.height) + ' off ' + Math.round(v.offsetTop) : '-') + ' scroll ' + window.scrollY + ' body ' + Math.round(document.body.getBoundingClientRect().top);
+        }, 500);
+      }
+    })();
+
+    (function () {
+      var play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (this.tagName === 'VIDEO') {
+          this.setAttribute('playsinline', '');
+          this.setAttribute('webkit-playsinline', '');
+          this.muted = true;
+        }
+        return play.apply(this, arguments);
+      };
+    })();
+  </script>
+
+  <script src="firebase-config.js"></script>
+
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

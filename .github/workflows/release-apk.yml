@@ -1,0 +1,192 @@
+# App release: pushing a tag like v1.2.0 builds the Android app, signs it with the shop's release
+# key and publishes it to the public repo mamun-akand/dokan-releases, which is the "store":
+#   - Dokan-arm64.apk / Dokan-arm32.apk   the app, one per CPU type (obfuscated)
+#   - latest.json                          what the installed app reads to offer the update
+#   - index.html on the main branch        the download page (GitHub Pages)
+# The tag's message is the release note the shop sees in the update sheet.
+#
+# Secrets (repo -> Settings -> Secrets and variables -> Actions):
+#   ANDROID_KEYSTORE_BASE64   base64 of mobile/android/dokan-release.jks
+#   ANDROID_KEYSTORE_PASSWORD the keystore / key password (alias is "dokan")
+#   PAYLOAD_KEY               same passphrase as the API's PayloadEncryption:Key
+#   GOOGLE_SERVICES_BASE64    base64 of mobile/android/app/google-services.json (push notifications)
+#   RELEASES_TOKEN            fine-grained PAT, Contents: read/write on dokan-releases only
+# Variables (same page, "Variables" tab):
+#   API_BASE_URL              https://dokan-service.azurewebsites.net
+#   SHOP_CODE                 shop code baked into the app (e.g. NGS)
+#   GOOGLE_CLIENT_ID          optional
+#   APP_MIN_BUILD             optional; installs older than this build number must update (no "Later")
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release note shown in the app (English, then Bengali)
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.3
+  RELEASES_REPO: mamun-akand/dokan-releases
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Read version from pubspec
+        id: version
+        run: |
+          line=$(grep -E '^version:' mobile/pubspec.yaml | awk '{print $2}')
+          echo "name=${line%%+*}" >> "$GITHUB_OUTPUT"
+          echo "build=${line##*+}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            if [[ "$tag" != "v${line%%+*}" ]]; then
+              echo "::error::Tag $tag does not match pubspec version ${line%%+*} - bump mobile/pubspec.yaml first"; exit 1
+            fi
+          fi
+          echo "tag=v${line%%+*}" >> "$GITHUB_OUTPUT"
+
+      # A release is the phones AND the website. The site is committed by hand (mobile/publish-to-api.ps1);
+      # 1.3.2 was tagged with the 1.3.1 site still in wwwroot, so the tag now waits for it.
+      - name: Website published for this version
+        run: |
+          app=$(grep -E '^version:' mobile/pubspec.yaml | awk '{print $2}' | tr -d '\r')
+          site=$(sed -n 's/.*"version":"\([^"]*\)","build_number":"\([^"]*\)".*/\1+\2/p' backend/src/ECommerceSaaS.Api/wwwroot/version.json)
+          if [[ "$app" != "$site" ]]; then
+            echo "::error::The website in wwwroot is $site but this release is $app. Run mobile/publish-to-api.ps1, commit wwwroot, merge to main, then tag."; exit 1
+          fi
+
+      - name: Release note
+        id: notes
+        env:
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            # checkout stores the tag as a bare commit; fetch the annotated object to get its message.
+            git fetch --force --no-tags origin "+refs/tags/$tag:refs/tags/$tag"
+            notes=$(git tag -l --format='%(contents)' "$tag")
+          else
+            notes="$INPUT_NOTES"
+          fi
+          printf '%s' "$notes" > release-notes.txt
+
+      - name: Signing key and Firebase config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GOOGLE_SERVICES_BASE64: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          # Secrets pasted from Windows can carry a stray line ending, which base64 -d rejects.
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > mobile/android/dokan-release.jks
+          cat > mobile/android/key.properties <<PROPS
+          storeFile=dokan-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=dokan
+          keyPassword=$KEYSTORE_PASSWORD
+          PROPS
+          if [[ -n "$GOOGLE_SERVICES_BASE64" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_BASE64" | tr -d '\r\n ' | base64 -d > mobile/android/app/google-services.json
+          else
+            echo "::warning::GOOGLE_SERVICES_BASE64 secret is missing - this build cannot receive push notifications"
+          fi
+
+      - name: Build APKs
+        working-directory: mobile
+        env:
+          PAYLOAD_KEY: ${{ secrets.PAYLOAD_KEY }}
+        run: |
+          test -n "$PAYLOAD_KEY" || { echo "::error::PAYLOAD_KEY secret is missing - the API only accepts sealed traffic"; exit 1; }
+          flutter pub get
+          # The shop's catalog goes inside the app, so the first open shows products before any network call.
+          dart run tool/seed_catalog.dart --api '${{ vars.API_BASE_URL }}' --shop '${{ vars.SHOP_CODE }}' --key "$PAYLOAD_KEY" --out assets/seed/catalog.json \
+            || { echo "::warning::Could not seed the catalog - the build continues without it"; echo '{}' > assets/seed/catalog.json; }
+          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols \
+            --dart-define=API_BASE_URL='${{ vars.API_BASE_URL }}' \
+            --dart-define=SHOP_CODE='${{ vars.SHOP_CODE }}' \
+            --dart-define=GOOGLE_CLIENT_ID='${{ vars.GOOGLE_CLIENT_ID }}' \
+            --dart-define=PAYLOAD_KEY="$PAYLOAD_KEY"
+
+      - name: Package release
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          BUILD: ${{ steps.version.outputs.build }}
+          TAG: ${{ steps.version.outputs.tag }}
+          MIN_BUILD: ${{ vars.APP_MIN_BUILD }}
+        run: |
+          mkdir -p release
+          cp mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk   release/Dokan-arm64.apk
+          cp mobile/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release/Dokan-arm32.apk
+          base="https://github.com/$RELEASES_REPO/releases/download/$TAG"
+          # --split-per-abi installs as versionCode abi*1000+build (arm64 2009, arm32 1009), and apps up to
+          # 1.3.5 compare the feed against that raw number - so the feed says 2000+build to reach them.
+          # Newer apps compare both sides modulo 1000. minBuild stays plain (2004 would force every arm32 phone).
+          feed_build=$((2000 + BUILD))
+          jq -n \
+            --arg version "$VERSION" \
+            --argjson build "$feed_build" \
+            --argjson minBuild "${MIN_BUILD:-0}" \
+            --arg notes "$(cat release-notes.txt)" \
+            --arg arm64 "$base/Dokan-arm64.apk" \
+            --arg arm32 "$base/Dokan-arm32.apk" \
+            --arg date "$(date -u +%Y-%m-%d)" \
+            '{version:$version, build:$build, minBuild:$minBuild, notes:$notes, date:$date, apk:{arm64:$arm64, arm32:$arm32}}' \
+            > release/latest.json
+          cat release/latest.json
+          ls -la release
+
+      - name: Keep the obfuscation symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ steps.version.outputs.tag }}
+          path: mobile/build/symbols
+          retention-days: 90
+
+      - name: Publish to dokan-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "::error::RELEASES_TOKEN secret is missing"; exit 1; }
+          if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$RELEASES_REPO" --clobber
+          else
+            gh release create "$TAG" release/* --repo "$RELEASES_REPO" --title "Dokan $VERSION" --notes-file release-notes.txt --latest
+          fi
+
+      - name: Refresh the download page
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$RELEASES_REPO.git" site
+          cp mobile/release/index.html mobile/release/poster.html mobile/release/dokan-poster.pdf mobile/release/dokan-*.png site/
+          cp release/latest.json site/latest.json
+          cd site
+          git checkout -B main
+          git config user.name "mamun-akand"
+          git config user.email "97316146+mamun-akand@users.noreply.github.com"
+          git add index.html poster.html latest.json dokan-poster.pdf dokan-*.png
+          git diff --cached --quiet || { git commit -m "Dokan $VERSION" && git push -u origin main; }

@@ -1,0 +1,47 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+artifacts/
+
+# secrets - connection strings live in user-secrets, never here
+appsettings.*.local.json
+secrets.json
+*.pfx
+
+# database files
+*.mdf
+*.ldf
+*.ndf
+*.bak
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.gradle/
+local.properties
+
+# node
+node_modules/
+
+# logs
+logs/
+*.log
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Flutter build output published into the API (source of truth is mobile/)
+backend/src/ECommerceSaaS.Api/wwwroot/
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins*

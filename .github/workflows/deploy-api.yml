@@ -1,0 +1,79 @@
+# Production deploy: every push to main that touches the backend builds the API
+# (with the Flutter web app already committed in wwwroot), runs the unit tests,
+# and publishes to the Azure App Service "dokan-service".
+#
+# Azure trusts GitHub through OpenID Connect (federated credential on the Entra app
+# "github-dokan-deploy", subject repo:mamun-akand/ECommerceSaaS:environment:production),
+# so there is no password or publish profile to keep anywhere. The three values below
+# are identifiers, not secrets, but live in the repo's Actions secrets all the same:
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Deploy API to Azure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-api.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  DOTNET_VERSION: '9.0.x'
+  API_PROJECT: backend/src/ECommerceSaaS.Api/ECommerceSaaS.Api.csproj
+  AZURE_WEBAPP_NAME: dokan-service
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://dokan-service.azurewebsites.net
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # The site is not built here - it is whatever mobile/publish-to-api.ps1 last committed into wwwroot.
+      # 1.3.2 went out with the 1.3.1 site that way, so a site older than the app stops the deploy.
+      - name: Website matches the app version
+        run: |
+          app=$(sed -n 's/^version: *//p' mobile/pubspec.yaml | tr -d '\r ')
+          site=$(sed -n 's/.*"version":"\([^"]*\)","build_number":"\([^"]*\)".*/\1+\2/p' backend/src/ECommerceSaaS.Api/wwwroot/version.json)
+          echo "app $app, website $site"
+          if [ "$app" != "$site" ]; then
+            echo "::error::The website in wwwroot is $site but the app is $app. Run mobile/publish-to-api.ps1 and commit wwwroot (git add -f for new files)."
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore backend/ECommerceSaaS.sln
+
+      - name: Unit tests
+        run: dotnet test backend/tests/ECommerceSaaS.UnitTests -c Release --no-restore --verbosity minimal
+
+      - name: Publish
+        run: dotnet publish ${{ env.API_PROJECT }} -c Release --no-restore -o ${{ github.workspace }}/publish
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          package: ${{ github.workspace }}/publish
